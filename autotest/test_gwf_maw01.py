@@ -36,10 +36,8 @@ def get_model(idx, dir):
     perlen = [1., 1., 1.]
     nstp = [1, 1, 1]
     tsmult = [1., 1., 1.]
-    steady = [True, True, True]
     lenx = 300.
     delr = delc = lenx / float(nrow)
-    botm = [0.]
     strt = 100.
     hnoflo = 1e30
     hdry = -1e30
