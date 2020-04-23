@@ -29,10 +29,6 @@ for s in ex:
     exdirs.append(os.path.join('temp', s))
 ddir = 'data'
 
-compression_indices = [None, True]
-
-ndcell = [19] * len(ex)
-
 # run all examples on Travis
 travis = [True for idx in range(len(exdirs))]
 
