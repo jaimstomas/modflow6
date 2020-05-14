@@ -64,7 +64,7 @@ def build_model(ws, name, timeseries=False):
                                  nper=nper, perioddata=tdis_rc)
     # create iterative model solution and register the gwf model with it
     ims = flopy.mf6.ModflowIms(sim,
-                               print_option='NONE',
+                               print_option='SUMMARY',
                                outer_dvclose=hclose,
                                outer_maximum=nouter,
                                under_relaxation='NONE',
@@ -175,6 +175,7 @@ def build_model(ws, name, timeseries=False):
     budpth = '{}.{}.cbc'.format(name, paktest)
     cnvgpth = '{}.sfr.cnvg.csv'.format(name)
     sfr = flopy.mf6.ModflowGwfsfr(gwf,
+                                  maximum_picard_iterations=1,
                                   auxiliary=auxnames,
                                   print_input=True,
                                   budget_filerecord=budpth,
