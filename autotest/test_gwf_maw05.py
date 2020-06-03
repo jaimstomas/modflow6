@@ -18,8 +18,8 @@ except:
 from framework import testing_framework
 from simulation import Simulation
 
-ex = ['maw_05a', 'maw_05b', ]
-mawstrt = [4.0, 3.5]  # add 3.0
+ex = ['maw_05a', 'maw_05b', 'maw_05c']
+mawstrt = [4.0, 3.5, 2.5]  # add 3.0
 exdirs = []
 for s in ex:
     exdirs.append(os.path.join('temp', s))
@@ -73,7 +73,8 @@ def get_model(idx, dir):
     imsgwf = flopy.mf6.ModflowIms(sim, print_option='ALL',
                                   outer_dvclose=hclose,
                                   outer_maximum=nouter,
-                                  under_relaxation='NONE',
+                                  under_relaxation='SIMPLE',
+                                  under_relaxation_gamma=0.1,
                                   inner_maximum=ninner,
                                   inner_dvclose=hclose, rcloserecord=rclose,
                                   linear_acceleration='BICGSTAB',
@@ -105,9 +106,11 @@ def get_model(idx, dir):
     mawcondeqn = 'THIEM'
     mawngwfnodes = nlay
     # <wellno> <radius> <bottom> <strt> <condeqn> <ngwfnodes>
-    mawpackagedata = [[0, mawradius, mawbottom, mstrt, mawcondeqn, mawngwfnodes]]
+    mawpackagedata = [
+        [0, mawradius, mawbottom, mstrt, mawcondeqn, mawngwfnodes]]
     # <wellno> <icon> <cellid(ncelldim)> <scrn_top> <scrn_bot> <hk_skin> <radius_skin>
-    mawconnectiondata = [[0, icon, (icon, 0, 0), top, mawbottom, -999., -999.] for icon in range(nlay)]
+    mawconnectiondata = [[0, icon, (icon, 0, 0), top, mawbottom, -999., -999.]
+                         for icon in range(nlay)]
     # <wellno> <mawsetting>
     mawperioddata = [[0, 'STATUS', 'ACTIVE']]
     maw = flopy.mf6.ModflowGwfmaw(gwf,
@@ -115,14 +118,21 @@ def get_model(idx, dir):
                                   print_head=True,
                                   print_flows=True,
                                   save_flows=True,
-                                  stage_filerecord='{}.maw.bin'.format(gwfname),
-                                  budget_filerecord='{}.maw.bud'.format(gwfname),
+                                  stage_filerecord='{}.maw.bin'.format(
+                                      gwfname),
+                                  budget_filerecord='{}.maw.bud'.format(
+                                      gwfname),
                                   packagedata=mawpackagedata,
                                   connectiondata=mawconnectiondata,
                                   perioddata=mawperioddata,
                                   pname='MAW-1',
                                   )
-
+    opth = '{}.maw.obs'.format(gwfname)
+    obsdata = {'{}.maw.obs.csv'.format(gwfname): [('whead', 'head', (0,)), ]}
+    maw.obs.initialize(filename=opth,
+                       digits=20,
+                       print_input=True,
+                       continuous=obsdata)
 
     # output control
     oc = flopy.mf6.ModflowGwfoc(gwf,
@@ -173,6 +183,11 @@ def eval_results(sim):
     nlay = 4
     ncol = 7
 
+    print('Initial volumes\n' +
+          '  Groundwater:    {}\n'.format(v0gwf) +
+          '  Well:           {}\n'.format(v0maw) +
+          '  Total:          {}'.format(v0))
+
     # calculate current volume of water in well and aquifer and compare with
     # initial volume
     for kstp, mawstage in enumerate(stage):
@@ -181,13 +196,22 @@ def eval_results(sim):
         for k in range(nlay):
             for j in range(ncol):
                 tp = min(head[kstp, k, 0, j], top[k])
-                dz =  tp - botm[k]
+                dz = tp - botm[k]
                 vgwf += 0.3 * max(0., dz)
         vmaw = stage[kstp] * np.pi * 0.1 ** 2
         vnow = vmaw + vgwf
-        errmsg = 'kstp {}: current volume ({}) not equal initial volume ({})'.format(kstp, v0, vnow)
+        errmsg = 'kstp {}: \n'.format(kstp + 1) + \
+                 '  Groundwater:   {}\n'.format(vgwf) + \
+                 '  Well:          {}\n'.format(vmaw) + \
+                 '  Total:         {}\n'.format(vnow) + \
+                 '  Initial Total: {}'.format(v0)
         assert np.allclose(v0, vnow), errmsg
 
+    print('kstp {}: \n'.format(kstp + 1) + \
+          '  Groundwater:   {}\n'.format(vgwf) + \
+          '  Well:          {}\n'.format(vmaw) + \
+          '  Total:         {}\n'.format(vnow) + \
+          '  Initial Total: {}'.format(v0))
 
     return
 
