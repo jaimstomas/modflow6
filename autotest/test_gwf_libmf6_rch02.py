@@ -9,8 +9,6 @@ IRCH is specified as 1, and in test c IRCH is specified as [2, 2, 1, 2, 2]
 """
 
 import os
-import io
-import sys
 import numpy as np
 from amipy import AmiWrapper
 
@@ -42,7 +40,7 @@ for s in ex:
 avg_rch = 0.001
 
 # calculate recharge rates
-dx = 1/20
+dx = 1 / 20
 rad = np.arange(0, 1 + dx, dx) * 2. * np.pi
 f = np.sin(rad)
 rch_rates = avg_rch + f * avg_rch
@@ -76,7 +74,7 @@ h2 = 11.
 
 # build chd stress period data
 chd_spd = {0: [[(0, 0, 0), h1],
-               [(0, 0, ncol-1), h2]]}
+               [(0, 0, ncol - 1), h2]]}
 
 # build recharge spd
 rch_spd = {}
@@ -87,6 +85,7 @@ for n in range(nper):
 nouter, ninner = 100, 300
 hclose, rclose, relax = 1e-9, 1e-3, 0.97
 
+
 def build_model(ws, name, rech):
     sim = flopy.mf6.MFSimulation(sim_name=name, version='mf6',
                                  exe_name='mf6',
@@ -96,7 +95,8 @@ def build_model(ws, name, rech):
                                  nper=nper, perioddata=tdis_rc)
 
     # create iterative model solution and register the gwf model with it
-    ims = flopy.mf6.ModflowIms(sim, print_option='SUMMARY',
+    ims = flopy.mf6.ModflowIms(sim,
+                               print_option='SUMMARY',
                                outer_dvclose=hclose,
                                outer_maximum=nouter,
                                under_relaxation='DBD',
@@ -137,8 +137,8 @@ def build_model(ws, name, rech):
                                              ('BUDGET', 'ALL')])
     return sim
 
-def get_model(idx, dir):
 
+def get_model(idx, dir):
     # build MODFLOW 6 files
     ws = dir
     name = ex[idx]
@@ -146,7 +146,7 @@ def get_model(idx, dir):
 
     # build comparison model
     ws = os.path.join(dir, 'libmf6')
-    mc = build_model(ws, name, rech=avg_rch)
+    mc = build_model(ws, name, rech=0.)
 
     return sim, mc
 
@@ -159,8 +159,8 @@ def build_models():
             mc.write_simulation()
     return
 
-def bmifunc(exe, idx, model_ws=None):
 
+def bmifunc(exe, idx, model_ws=None):
     success = False
 
     name = ex[idx].upper()
@@ -178,10 +178,11 @@ def bmifunc(exe, idx, model_ws=None):
         return bmi_return(success, model_ws)
 
     # time loop
-    start_time = mf6.get_start_time()
     current_time = mf6.get_current_time()
     end_time = mf6.get_end_time()
-    simulation_length = end_time - current_time
+
+    # maximum outer iterations
+    max_iter = mf6.get_value_ptr("SLN_1/MXITER")
 
     # get recharge array
     cdata = "{} RCHA/BOUND".format(name)
@@ -191,17 +192,37 @@ def bmifunc(exe, idx, model_ws=None):
     # model time loop
     idx = 0
     while current_time < end_time:
+
+        # get dt and prepare for non-linear iterations
+        dt = mf6.get_time_step()
+        mf6.prepare_time_step(dt)
+
+        # convergence loop
+        kiter = 0
+        mf6.prepare_solve(1)
+
         # update recharge
         trch[:] = rch_spd[idx] * area
         recharge[:, 0] = trch[:]
 
-        # run timestep
-        try:
-            mf6.update()
-        except:
+        while kiter < max_iter:
+            has_converged = mf6.solve(1)
+            kiter += 1
+
+            if has_converged:
+                msg = "Component {}".format(1) + \
+                      " converged in {}".format(kiter) + " outer iterations"
+                print(msg)
+                break
+
+        if not has_converged:
             return bmi_return(success, model_ws)
 
-        # update time
+        # finalize time step
+        mf6.finalize_solve(1)
+
+        # finalize time step and update time
+        mf6.finalize_time_step()
         current_time = mf6.get_current_time()
 
         # increment counter
@@ -219,6 +240,7 @@ def bmifunc(exe, idx, model_ws=None):
 
     # cleanup and return
     return bmi_return(success, model_ws)
+
 
 # - No need to change any code below
 def test_mf6model():
